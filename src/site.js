@@ -1,15 +1,4 @@
-/**
- * site.js — shared layout and site menu (no filesystem: HyperBrowser and
- * `hypermd build` both use it)
- *
- *   const menu = siteMenu([{ path: 'index.hmd', doc }, { path: 'guide/start.hmd', doc: doc2 }])
- *   const page = applyLayout(parse(layoutSource), doc2, { menu, current: 'guide/start.hmd' })
- *   renderPage(page)
- *
- * A layout (`_layout.hmd`) is a page with a `::content` slot where each page
- * goes, and optionally a `::menu`. Its relative addresses are relative to the
- * site root, so they become `/…`: the same layout works for pages in any folder.
- */
+// No filesystem here: HyperBrowser and `hypermd build` both use this.
 
 import { createNode, CONTENT_SLOT, MENU_NODE, LIST, LIST_ITEM, LINK, TEXT } from './nodes.js'
 import { pageTitle } from './html.js'
@@ -17,10 +6,12 @@ import { pageTitle } from './html.js'
 /**
  * Menu entries for a site's pages, in menu order: ::page{order=N} first
  * (lowest first), then the rest by path. The root index.hmd is first unless
- * it sets an order.
+ * it sets an order. The title is the page's title (see pageTitle), else its
+ * path without `.hmd`.
  *
- * @param {{ path: string, doc: object }[]} pages - site-relative paths
- * @returns {{ url: string, title: string, path: string }[]}
+ * @param {{ path: string, doc: object }[]} pages - `path` is site-relative,
+ *   e.g. `guide/start.hmd`; `doc` is from parse()
+ * @returns {{ url: string, title: string, path: string }[]} `url` is `/` + path
  */
 export function siteMenu(pages) {
   const order = p => p.doc.meta?.order ?? (p.path === 'index.hmd' ? -Infinity : Infinity)
@@ -30,14 +21,19 @@ export function siteMenu(pages) {
 }
 
 /**
- * Put a page into a layout. The layout is not changed.
+ * Put a page into a layout. The page's nodes go in the layout's first
+ * ::content (or at the end without one), every ::menu gets a list of links,
+ * and the layout's relative addresses become root-relative (`a.hmd` → `/a.hmd`)
+ * so one layout works for pages in any folder. Neither input is changed.
  *
  * @param {object} layout - parse() of the layout
- * @param {object} page   - parse() of the page
+ * @param {object} page - parse() of the page
  * @param {object} [opts]
- * @param {{ url: string, title: string }[]} [opts.menu] - fills every ::menu
- * @param {string} [opts.current] - the page's site path, marked in the menu
- * @returns {object} a document like parse()'s, with `layout: true`
+ * @param {{ url: string, title: string }[]} [opts.menu] - e.g. from siteMenu()
+ * @param {string} [opts.current] - the page's site path; its menu link gets `props.current`
+ * @returns {object} a document like parse()'s, with the layout's and page's
+ *   styles, scripts, queries and templates, the page's meta, and `layout: true`
+ *   (renderPage then uses the slot as <main>)
  */
 export function applyLayout(layout, page, opts = {}) {
   const nodes = JSON.parse(JSON.stringify(layout.nodes)) // plain data; a layout is reused for every page
@@ -62,15 +58,12 @@ export function applyLayout(layout, page, opts = {}) {
   }
 }
 
-// ─── Internal ─────────────────────────────────────────────────────────────────
-
 function menuList(menu, current) {
   const at = current == null ? null : '/' + String(current).replace(/^\//, '')
   return createNode(LIST, { ordered: false }, menu.map(item =>
     createNode(LIST_ITEM, {}, [createNode(LINK, { url: item.url, title: null, current: item.url === at }, [createNode(TEXT, { value: item.title })])])))
 }
 
-/** A relative address in the layout, made relative to the site root. */
 function fromRoot(url) {
   const s = String(url)
   return /^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith('/') || s.startsWith('#') || s === '' ? s : '/' + s.replace(/^\.\//, '')

@@ -1,29 +1,5 @@
-/**
- * build.js — `hypermd build`: a static hypersite folder → a plain HTML site
- *
- *   import { build } from 'hypermd/src/build.js'
- *   build('site', 'site/_site', { url: 'https://me.github.io/docs/' })
- *   // → { pages: [...], files: [...], removed: [...] }
- *
- * - every `*.hmd` page becomes `*.html` at the same relative path
- * - links to `*.hmd` pages are rewritten to `*.html`; links starting with
- *   `/` are made relative, so the site works under any base path
- *   (GitHub Pages serves project sites from /<repo>/)
- * - every other file (JS, CSS, media…) is copied as is
- * - `*.css` files at the site root are linked from every page
- * - `::script{src=…}` files are loaded as <script type="module">
- * - `_layout.hmd` at the root wraps every page (see site.js); its `::menu`
- *   lists the pages in ::page{order} order. `_*.hmd` files are not pages.
- * - without an `index.hmd`, an `index.html` listing all pages is made;
- *   without a `404.hmd`, a plain `404.html` is made
- * - with `url`, a `sitemap.xml` is written (it needs full addresses)
- * - files an earlier build wrote and this one did not are deleted; the list
- *   lives in `<out>/.hypermd-build`. Nothing else in the output is touched.
- *
- * Dotfiles, node_modules and the output folder itself are skipped. Separate
- * from index.js on purpose: this needs a filesystem, the parser and renderer
- * must not.
- */
+// The only module that touches the filesystem, so it is not exported from index.js.
+// Documented in docs/build.md.
 
 import fs from 'fs'
 import path from 'path'
@@ -35,11 +11,19 @@ import { applyLayout, siteMenu } from './site.js'
 const MANIFEST = '.hypermd-build'
 
 /**
- * @param {string} inDir
+ * Build a folder of .hmd pages into a static HTML site: pages become .html,
+ * other files are copied, `_layout.hmd` wraps every page, and index.html,
+ * 404.html, sitemap.xml and .nojekyll are added as needed. Files the previous
+ * build wrote and this one did not are deleted; nothing else in outDir is touched.
+ *
+ * @param {string} inDir - source folder
  * @param {string} [outDir] - default `<inDir>/_site`
  * @param {object} [opts]
- * @param {string} [opts.url] - the site's public address, for sitemap.xml and the 404 page
- * @returns {{ pages: string[], files: string[], removed: string[] }} site-relative paths
+ * @param {string} [opts.url] - the site's public address; enables sitemap.xml
+ *   and a <base href> in 404.html
+ * @returns {{ pages: string[], files: string[], removed: string[] }} site-relative
+ *   paths of the pages written, files copied and old files deleted
+ * @throws if inDir is not a folder, or on a read or write error
  */
 export function build(inDir, outDir = path.join(inDir, '_site'), opts = {}) {
   if (!fs.statSync(inDir).isDirectory()) throw new Error(`not a folder: ${inDir}`)
@@ -112,7 +96,13 @@ export function build(inDir, outDir = path.join(inDir, '_site'), opts = {}) {
   return { pages, files, removed }
 }
 
-/** Rewrite a site address for the built site; anything with a scheme is left alone. */
+/**
+ * Rewrite an address for the built site: `.hmd` → `.html`, and `/x` → `up + x`.
+ * Addresses with a scheme, `//host` and `#anchor` are left alone.
+ * @param {string} url
+ * @param {string} [up] - `../` per folder level of the page
+ * @returns {string}
+ */
 export function pageHref(url, up = '') {
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('//') || url.startsWith('#')) return url
   const [, file, rest] = url.match(/^([^?#]*)(.*)$/)
@@ -128,10 +118,7 @@ function doc(nodes) {
   return { nodes, styles: [], scripts: [], queries: [], templates: [], meta: { title: plainText(nodes[0]) } }
 }
 
-/**
- * Delete what the previous build wrote (per its manifest) and this one did
- * not, plus folders that leaves empty. Only paths inside outDir are touched.
- */
+/** Delete what the previous build wrote and this one did not, and folders left empty. */
 function removeStale(outDir, written) {
   const root = path.resolve(outDir)
   let before = []

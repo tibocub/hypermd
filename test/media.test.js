@@ -1,4 +1,4 @@
-// Media nodes, per HyperBBS specs/001-hypersite-media/contracts/hypermd-media-nodes.md
+// Media nodes
 import test from 'brittle'
 import { parse, AUDIO_NODE, VIDEO_NODE, IMAGE_NODE, NodeTypes } from '../src/index.js'
 

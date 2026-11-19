@@ -1,20 +1,4 @@
-/**
- * html.js — HyperDOM → HTML
- *
- *   import { parse, renderHTML, renderPage } from 'hypermd'
- *
- *   renderHTML(doc.nodes)              // body fragment, a string
- *   renderPage(doc, { styles, scripts }) // full <!doctype html> page
- *
- * Safe by construction: every text and attribute value is escaped, raw
- * HTML in the source never reaches the output (the parser drops it), and
- * `javascript:` / `vbscript:` / `data:` addresses are replaced by "#".
- * renderHTML never emits <script>; renderPage only adds the script files
- * its caller lists — a page's :::script blocks are not included.
- *
- * Every element gets a `hmd-<NodeType>` class so a site's CSS can style it.
- * :::style rules (terminal props like fg/bold) are not turned into CSS.
- */
+// HyperDOM → HTML. Safe for untrusted page text: see the README's HTML section.
 
 import { plainText } from './nodes.js'
 
@@ -22,23 +6,34 @@ export { plainText }
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 
+/**
+ * Escape `& < > " '`. null and undefined become "".
+ * @param {*} value
+ * @returns {string}
+ */
 export function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ESCAPES[c])
 }
 
-/** "#" for script-running addresses; whitespace and control chars are ignored the way browsers do. */
+/**
+ * "#" for javascript:, vbscript: and data: addresses, else the address
+ * unchanged. Spaces and control characters are ignored when checking, as
+ * browsers ignore them. Does not escape.
+ * @param {string} url
+ * @returns {string}
+ */
 export function safeURL(url) {
   const scheme = String(url ?? '').replace(/[\u0000- ]/g, '').toLowerCase()
   return /^(javascript|vbscript|data):/.test(scheme) ? '#' : String(url ?? '')
 }
 
 /**
- * Render HyperDOM nodes to an HTML fragment.
+ * Render HyperDOM nodes to an HTML fragment. Every element gets a
+ * `hmd-<NodeType>` class. Never writes <script>. Style rules are ignored.
  *
  * @param {object[]} nodes
  * @param {object} [opts]
- * @param {(url: string) => string} [opts.href] - rewrite link and media
- *   addresses (the builder turns page.hmd into page.html this way)
+ * @param {(url: string) => string} [opts.href] - rewrites every link and media address
  * @returns {string}
  */
 export function renderHTML(nodes, opts = {}) {
@@ -46,17 +41,20 @@ export function renderHTML(nodes, opts = {}) {
 }
 
 /**
- * Render a parsed document as a full HTML page.
+ * Render a document as a full HTML page. The nodes go in
+ * `<main class="hmd-page">`, or, for a document from applyLayout(), the
+ * layout's ::content is the <main>. The page's :::script blocks are not included.
  *
- * @param {object} doc - the result of parse()
+ * @param {object} doc - from parse() or applyLayout()
  * @param {object} [opts]
- * @param {string}   [opts.title]   - defaults to ::page{title}, then the first heading's text
- * @param {string}   [opts.description] - defaults to ::page{description}
- * @param {string}   [opts.base]    - absolute site address for <base href> (the 404 page needs it)
- * @param {string[]} [opts.styles]  - stylesheet addresses for <link>
- * @param {string[]} [opts.scripts] - script addresses for <script type=module>
- * @param {string}   [opts.lang]
- * @param {(url: string) => string} [opts.href]
+ * @param {string} [opts.title] - default: pageTitle(doc)
+ * @param {string} [opts.description] - default: ::page{description}; no meta tag without one
+ * @param {string} [opts.base] - address for <base href>
+ * @param {string[]} [opts.styles] - stylesheet addresses, as <link>
+ * @param {string[]} [opts.scripts] - script addresses, as <script type="module">
+ * @param {string} [opts.lang] - default "en"
+ * @param {(url: string) => string} [opts.href] - as in renderHTML
+ * @returns {string}
  */
 export function renderPage(doc, opts = {}) {
   const description = opts.description ?? doc.meta?.description
@@ -69,19 +67,20 @@ export function renderPage(doc, opts = {}) {
     ...(opts.styles ?? []).map(s => `<link rel="stylesheet" href="${attr(s)}">`),
     ...(opts.scripts ?? []).map(s => `<script type="module" src="${attr(s)}"></script>`),
   ].filter(Boolean)
-  // With a layout (applyLayout), its ::content slot is the <main>
   const body = doc.layout ? renderHTML(doc.nodes, opts) : `<main class="hmd-page">\n${renderHTML(doc.nodes, opts)}\n</main>`
   return `<!doctype html>\n<html lang="${escapeHTML(opts.lang ?? 'en')}">\n<head>\n${head.join('\n')}\n</head>\n<body>\n${body}\n</body>\n</html>\n`
 }
 
-/** ::page{title}, else the first heading's text, else "". */
+/**
+ * The page's title: ::page{title}, else the text of the first top-level heading, else "".
+ * @param {{ nodes: object[], meta?: object }} doc
+ * @returns {string}
+ */
 export function pageTitle(doc) {
   if (doc.meta?.title != null) return String(doc.meta.title)
   const heading = doc.nodes.find(n => n.type === 'Heading')
   return heading ? plainText(heading) : ''
 }
-
-// ─── Internal ─────────────────────────────────────────────────────────────────
 
 // Footnote labels are free text; keep the id one word
 function footnoteId(identifier) {
@@ -224,7 +223,6 @@ function renderNode(node, opts) {
     case 'TemplateBlock':
       return p._resolved && node.children?.length ? tag('div', node, kids()) + '\n' : ''
 
-    // Not rendered: collected separately by the parser
     case 'ScriptBlock':
     case 'StyleBlock':
       return ''

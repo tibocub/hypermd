@@ -1,4 +1,3 @@
-// Docs-site features: heading anchors, ::toc, ::page, GFM parts, layout and menu
 import test from 'brittle'
 import { parse, renderPage, renderHTML, applyLayout, siteMenu, slug, applyStyles } from '../src/index.js'
 

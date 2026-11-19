@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// hypermd build <folder> [--out <dir>] [--url <site address>]   (runs on Node and Bare)
 import { build } from '../src/build.js'
 
 const runtime = globalThis.Bare ?? globalThis.process
