@@ -1,59 +1,28 @@
 /**
- * resolve.js
+ * Where a ::script{src} or ::style{src} comes from is up to the host
+ * (a Hypergraph read in HyperBBS, a file or a fetch elsewhere).
  *
- * Resolves external :::script and :::style references (the
- * ::script{src=...} / ::style{src=...} leaf forms) by fetching their
- * source through a caller-provided loader function.
- *
- * hypermd has no built-in concept of "how to fetch a file" — that's
- * deliberately left to the consumer, since the right mechanism differs
- * completely by context:
- *
- *   - HyperBBS: `src` is a relative reference resolved against the
- *     current page's Hypergraph key, read via db.get()
- *   - A future static-site build tool: `src` might be a real filesystem
- *     path, read via node:fs
- *   - A browser-based playground: `src` might be a fetch() URL
- *
- * This module only defines the *shape* of that loader and does the
- * mechanical work of calling it for each unresolved script/style node
- * and parsing the result (JSON for styles, raw text for scripts).
- *
- * Usage:
- *   const doc = parse(source)
- *   await resolveExternals(doc, async (src, kind) => {
- *     // kind is "script" or "style"
- *     return await db.get(resolveRelative(currentKey, src))
- *   })
- *   applyStyles(doc.nodes, doc.styles)
- */
-
-/**
  * @callback ExternalLoader
- * @param {string} src - the raw `src` attribute value from the directive
- * @param {"script" | "style"} kind - what's being requested, in case a
- *   single loader function wants to branch on it (e.g. different
- *   Hypergraph spaces for scripts vs styles)
- * @returns {Promise<string>} the raw source text. For scripts, this is
- *   verbatim JS source. For styles, this is expected to be JSON text in
- *   the same shape as an inline :::style block's body.
+ * @param {string} src - the `src` attribute, as written
+ * @param {"script" | "style"} kind
+ * @returns {Promise<string>} the source text; JSON for a style, in the shape
+ *   of a :::style body
  */
 
 /**
- * Resolve every external script/style reference in a parsed document,
- * mutating doc.scripts / doc.styles in place by filling in
- * props.source (scripts) or props.rules (styles).
+ * Load every external script and style of a document through `loader`, all
+ * at once, filling `props.source` (scripts) or `props.rules` (styles) in place.
+ * Run it before applyStyles().
  *
- * Resolution happens concurrently (Promise.all) since each reference
- * is independent and there's no reason to serialize local graph reads.
+ * A failed load does not throw: it warns, leaves that node empty and sets
+ * `props._loadError`, so one broken file doesn't break the page.
  *
- * A failed load (loader throws, or returns invalid JSON for a style)
- * does not throw — it logs a warning and leaves that one node's
- * source/rules empty, so one broken external reference doesn't take
- * down rendering of an otherwise-fine page. This mirrors how a real
- * browser tolerates a 404 on a <script src> by just not running it.
+ * @example
+ * const doc = parse(source)
+ * await resolveExternals(doc, src => readFile(src, 'utf8'))
+ * applyStyles(doc.nodes, doc.styles)
  *
- * @param {{ scripts: object[], styles: object[] }} doc - the result of parse()
+ * @param {{ scripts: object[], styles: object[] }} doc - from parse()
  * @param {ExternalLoader} loader
  * @returns {Promise<void>}
  */

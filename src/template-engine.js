@@ -1,37 +1,12 @@
 /**
- * template-engine.js
+ * Fill the `{{path|filter:arg}}` holes of a template with one data item.
+ * Runs on the source, before parsing, so holes work anywhere, attributes
+ * included. A missing value becomes an empty string. Paths and filters are
+ * listed in docs/syntax.md.
  *
- * Interpolates {{variable}} and {{variable|filter}} expressions in a
- * HyperMD template source string, given a context object representing
- * one query result item.
- *
- * Design principle: this is purely a string substitution step that runs
- * BEFORE HyperMD parsing, not a post-parse tree transform. This means:
- *  - Full HyperMD syntax (**bold**, :::panel, ::button) works inside
- *    templates because the output is re-parsed as real HyperMD
- *  - Template expressions can appear anywhere in the source, including
- *    inside directive attributes: :::panel{id=post-{{entity.id}}}
- *  - Unknown expressions are left as empty strings (not {{ literal }})
- *    so a typo in a variable name produces a visible empty gap rather
- *    than broken-looking template syntax in the output
- *
- * Context shape (one query result item):
- *   entity:    { id, type, author, createdAt }
- *   content:   { body, contentType } | null
- *   tags:      string[]
- *   relations: { [type]: { count: number, items: object[] } }
- *   index:     number  (0-based position in result set)
- *   route:     { id, ... }  (current page route params)
- */
-
-// ─── Public API ───────────────────────────────────────────────────────────────
-
-/**
- * Interpolate all {{...}} expressions in a template source string.
- *
- * @param {string} templateSource - raw HyperMD with {{expr}} holes
- * @param {object} context        - item context (see file header)
- * @returns {string}              - HyperMD source ready to parse
+ * @param {string} templateSource - a :::template body (props.templateSource)
+ * @param {object} context - one item, e.g. { entity, content, tags, relations, index, route }
+ * @returns {string} HyperMD source, ready for parse()
  */
 export function interpolate(templateSource, context) {
   return templateSource.replace(/\{\{([^}]+)\}\}/g, (_, expr) => {
@@ -41,33 +16,18 @@ export function interpolate(templateSource, context) {
   })
 }
 
-// ─── Path resolution ──────────────────────────────────────────────────────────
-
-/**
- * Resolve a dotted path expression against the context.
- * Examples:
- *   "entity.author"       → context.entity.author
- *   "content.body"        → context.content?.body ?? ''
- *   "relations.reply.count" → context.relations?.reply?.count ?? 0
- *   "tags"                → context.tags joined as space-separated string
- *   "tag:sub:"            → first tag with prefix "sub:", prefix stripped
- *   "index"               → context.index
- *   "route.id"            → context.route?.id ?? ''
- */
+/** Dotted path in the context, plus `tags` (joined) and `tag:prefix` (first match, prefix removed). */
 function resolvePath(path, context) {
-  // Special: tag:prefix — first matching tag with prefix stripped
   if (path.startsWith('tag:')) {
     const prefix = path.slice(4)
     const match = (context.tags ?? []).find(t => t.startsWith(prefix))
     return match ? match.slice(prefix.length) : ''
   }
 
-  // Special: tags — all tags as a space-separated string
   if (path === 'tags') {
     return (context.tags ?? []).join(' ')
   }
 
-  // General dotted path
   const parts = path.split('.')
   let val = context
   for (const part of parts) {
@@ -79,8 +39,6 @@ function resolvePath(path, context) {
   return String(val)
 }
 
-// ─── Filters ──────────────────────────────────────────────────────────────────
-
 function applyFilters(value, filters) {
   let out = value
   for (const filter of filters) {
@@ -90,7 +48,6 @@ function applyFilters(value, filters) {
 }
 
 function applyFilter(value, filter) {
-  // Filters with arguments: filtername:arg
   const colonIdx = filter.indexOf(':')
   const name = colonIdx >= 0 ? filter.slice(0, colonIdx) : filter
   const arg  = colonIdx >= 0 ? filter.slice(colonIdx + 1) : ''
@@ -103,7 +60,6 @@ function applyFilter(value, filter) {
 
     case 'pubkey':
     case 'short': {
-      // Truncate a public key or any long identifier to 8 chars + ellipsis
       return value.length > 8 ? value.slice(0, 8) + '…' : value
     }
 
@@ -126,18 +82,15 @@ function applyFilter(value, filter) {
     case 'lowercase':   return value.toLowerCase()
 
     case 'default':
-      // Use fallback if value is empty
       return value.trim() ? value : arg
 
     case 'prefix':
-      // Prepend a string: {{entity.author|prefix:@}}
       return arg + value
 
     case 'suffix':
       return value + arg
 
     default:
-      // Unknown filter — pass through unchanged rather than erroring
       return value
   }
 }

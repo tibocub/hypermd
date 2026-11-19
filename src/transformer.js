@@ -1,12 +1,3 @@
-/**
- * HyperMD transformer
- *
- * Walks an mdast AST (with directive nodes already resolved by
- * mdast-util-directive) and emits a HyperDOM tree.
- *
- * Entry point: transform(mdastRoot) → { nodes, styles, scripts }
- */
-
 import {
   DIRECTIVE_MAP,
   createNode,
@@ -20,17 +11,16 @@ import {
   plainText,
 } from './nodes.js'
 
-// ─── Public API ───────────────────────────────────────────────────────────────
-
 /**
- * Transform a parsed mdast root into a HyperDOM document.
+ * Turn a Markdown syntax tree (mdast, with directives) into a HyperDOM document.
+ * parse() calls this; it is exported for callers that build mdast themselves.
  *
- * @param {object} mdastRoot - the root node from mdast-util-from-markdown
- * @returns {{
- *   nodes:   object[],   // top-level HyperDOM nodes (the document body)
- *   styles:  object[],   // collected StyleBlock nodes (applied last)
- *   scripts: object[],   // collected ScriptBlock nodes (executed at mount)
- * }}
+ * @param {object} mdastRoot - root from mdast-util-from-markdown
+ * @param {string} [source] - the text it was parsed from. Script, style and
+ *   template bodies are cut from it verbatim; without it they fall back to
+ *   their plain text.
+ * @returns {{ nodes: object[], styles: object[], scripts: object[],
+ *   queries: object[], templates: object[], meta: object }} as parse(), without `_mdast`
  */
 export function transform(mdastRoot, source = '') {
   const ctx = {
@@ -42,7 +32,7 @@ export function transform(mdastRoot, source = '') {
     source,
     definitions: collectDefinitions(mdastRoot, {}),
     footnoteDefs: collectFootnotes(mdastRoot, {}),
-    footnotes: new Map(), // identifier → number, in order of first reference
+    footnotes: new Map(), // identifier → number, in order of first use
   }
 
   const nodes = mdastRoot.children
@@ -57,12 +47,7 @@ export function transform(mdastRoot, source = '') {
   return { nodes, styles: ctx.styles, scripts: ctx.scripts, queries: ctx.queries, templates: ctx.templates, meta: ctx.meta }
 }
 
-// ─── Internal helpers ─────────────────────────────────────────────────────────
-
-/**
- * Detect paragraphs that are stray closing fences (:::) from unbalanced
- * directives. micromark emits these as raw text; we drop them silently.
- */
+/** A `:::` with no opener comes through as a paragraph of that text. */
 function isStrayFence(node) {
   if (node.type !== 'Paragraph') return false
   if (node.children.length !== 1) return false
@@ -71,12 +56,10 @@ function isStrayFence(node) {
 }
 
 function transformNode(node, ctx) {
-  // Directive nodes (custom HyperMD syntax)
   if (node.type === 'containerDirective') return transformContainer(node, ctx)
   if (node.type === 'leafDirective')      return transformLeaf(node, ctx)
   if (node.type === 'textDirective')      return transformInlineDirective(node, ctx)
 
-  // Standard mdast nodes
   switch (node.type) {
     case 'heading':   return transformHeading(node, ctx)
     case 'paragraph': return transformParagraph(node, ctx)
@@ -106,14 +89,12 @@ function transformNode(node, ctx) {
     case 'break':     return createNode(BREAK,       {})
     case 'thematicBreak': return createNode('DividerNode', {})
 
-    // Nodes we don't render (html passthrough, definitions, etc.)
     case 'html':
     case 'definition':
     case 'footnoteDefinition': // gathered at the end of the page, see footnoteSection()
       return null
 
     default:
-      // Unknown node: log in dev, skip silently in prod
       if (globalThis.process?.env?.HYPERMD_DEBUG) { // no `process` global on Bare
         console.warn(`[hypermd] unknown node type: ${node.type}`)
       }
@@ -125,8 +106,6 @@ function transformChildren(node, ctx) {
   if (!node.children) return []
   return node.children.map(n => transformNode(n, ctx)).flat().filter(Boolean)
 }
-
-// ─── Directives ───────────────────────────────────────────────────────────────
 
 function transformContainer(node, ctx) {
   const nodeType = DIRECTIVE_MAP[node.name]
@@ -141,32 +120,27 @@ function transformContainer(node, ctx) {
   const children = transformChildren(node, ctx)
   const hyperNode = createNode(nodeType, props, children)
 
-  // Pull script/style/query/template blocks out into their own collections
   if (nodeType === SCRIPT_BLOCK) {
     hyperNode.props.source = extractRawBody(node, ctx.source)
     ctx.scripts.push(hyperNode)
-    return null  // scripts don't render inline
+    return null
   }
 
   if (nodeType === STYLE_BLOCK) {
     const raw = extractRawBody(node, ctx.source)
     hyperNode.props.rules = parseStyleRules(raw)
     ctx.styles.push(hyperNode)
-    return null  // styles don't render inline
+    return null
   }
 
   if (nodeType === TEMPLATE_BLOCK) {
-    // :::template body is raw HyperMD source with {{interpolation}} holes.
-    // Extract verbatim (same as :::script) so markdown inside templates
-    // isn't mangled by the parser — it will be re-parsed per item by the
-    // template engine with real context substituted in.
+    // Kept verbatim: the host interpolates it per item, then parses the result
     if (!props.for) {
       console.warn('[hypermd] :::template block requires a for= attribute matching a :::query block\'s as= name')
       return null
     }
     hyperNode.props.templateSource = extractRawBody(node, ctx.source)
     ctx.templates.push(hyperNode)
-    // Template placeholder renders inline; resolver fills its children
     hyperNode.props._resolved = false
     return hyperNode
   }
@@ -188,8 +162,7 @@ function transformLeaf(node, ctx) {
 
   const props = parseAttributes(node.attributes ?? {})
 
-  // ::page{title=… description=… order=N}: page details, not rendered.
-  // title/description stay text even when they look like numbers.
+  // title and description stay text even when they look like numbers
   if (nodeType === PAGE_META) {
     const raw = node.attributes ?? {}
     for (const k of ['title', 'description']) if (typeof raw[k] === 'string') props[k] = raw[k]
@@ -197,11 +170,7 @@ function transformLeaf(node, ctx) {
     return null
   }
 
-  // Leaf query block: ::query{type=post as=posts sort=createdAt:desc limit=20}
-  // All config lives in attributes — no body. Using leaf (::) rather than
-  // container (:::) syntax because query blocks have no meaningful body:
-  // a container form would cause the following :::template to be parsed
-  // as a nested child of the query rather than a sibling.
+  // A leaf, not a container: a container would swallow the following :::template as its child
   if (nodeType === QUERY_BLOCK) {
     if (!props.as) {
       console.warn(`[hypermd] ::query requires an as= attribute to name the result set. Attributes received: ${JSON.stringify(node.attributes)}`)
@@ -215,23 +184,16 @@ function transformLeaf(node, ctx) {
     const queryNode = createNode(nodeType, props)
     queryNode.props._resolved = false
     ctx.queries.push(queryNode)
-    return queryNode  // renders inline as placeholder; resolver populates children
+    return queryNode
   }
 
-  // External script/style references: ::script{src="utils.js"} and
-  // ::style{src="theme.hcss"}. These carry no body — `src` is left
-  // unresolved here; a separate resolveExternals() pass (see
-  // resolve.js) is responsible for fetching the referenced source and
-  // filling in props.source / props.rules, since hypermd itself has no
-  // concept of *how* to fetch a "file" (that's a Hypergraph key lookup
-  // in HyperBBS, but could be a real filesystem read for, say, a future
-  // static-site build tool — hence the pluggable resolver).
+  // ::script{src} and ::style{src}: resolveExternals() loads them later
   if (nodeType === SCRIPT_BLOCK) {
     if (!props.src) {
       console.warn(`[hypermd] ::script leaf form requires a src= attribute (use :::script ... ::: for inline code). Attributes received: ${JSON.stringify(node.attributes)}`)
       return null
     }
-    props.source = '' // filled in by resolveExternals()
+    props.source = ''
     ctx.scripts.push(createNode(nodeType, props))
     return null
   }
@@ -241,12 +203,11 @@ function transformLeaf(node, ctx) {
       console.warn(`[hypermd] ::style leaf form requires a src= attribute (use :::style ... ::: for inline rules). Attributes received: ${JSON.stringify(node.attributes)}`)
       return null
     }
-    props.rules = {} // filled in by resolveExternals()
+    props.rules = {}
     ctx.styles.push(createNode(nodeType, props))
     return null
   }
 
-  // Leaf directives can carry label content (the [text] part)
   const label = extractTextContent(node)
   if (label) props.label = label
 
@@ -254,7 +215,6 @@ function transformLeaf(node, ctx) {
 }
 
 function transformInlineDirective(node, ctx) {
-  // :color[text]{fg=teal bg=dark}  →  ColorSpan
   const nodeType = DIRECTIVE_MAP[node.name]
   // Unknown `:word` is ordinary text ("Note:abc", ":smile"), keep it verbatim
   if (!nodeType) return createNode(TEXT, { value: sourceOf(node, ctx.source) })
@@ -262,7 +222,6 @@ function transformInlineDirective(node, ctx) {
   const props = parseAttributes(node.attributes ?? {})
   const children = transformChildren(node, ctx)
 
-  // For color spans, label text may also be in children
   if (!children.length) {
     const label = extractTextContent(node)
     if (label) children.push(createNode(TEXT, { value: label }))
@@ -271,18 +230,14 @@ function transformInlineDirective(node, ctx) {
   return createNode(nodeType, props, children)
 }
 
-// ─── Standard mdast nodes ─────────────────────────────────────────────────────
-
 function transformHeading(node, ctx) {
   const children = transformChildren(node, ctx)
   return createNode(HEADING, { depth: node.depth }, children)
 }
 
 function transformParagraph(node, ctx) {
-  // Images can't stay inside a paragraph: renderers flatten a paragraph's
-  // children into one line of text, so an image left there would vanish.
-  // Lift each direct image child out, splitting the paragraph around it.
-  // Images nested deeper (inside a link, say) stay inline.
+  // Images are lifted out: the terminal renderer flattens a paragraph to one
+  // line of text, where an image would vanish. Deeper ones (in a link) stay.
   if (!node.children?.some(isImage)) {
     const children = transformChildren(node, ctx)
     return createNode(PARAGRAPH, {}, children)
@@ -332,8 +287,6 @@ function collectFootnotes(node, out) {
   return out
 }
 
-// ─── Heading anchors and ::toc ────────────────────────────────────────────────
-
 /**
  * Give every heading a stable id from its text ("Get started" → "get-started",
  * repeats → "-1", "-2"), never reusing an id set elsewhere on the page, then
@@ -362,6 +315,12 @@ function linkHeadings(nodes) {
   }
 }
 
+/**
+ * Heading id from its text: lower case; letters, digits, `_` and `-` kept;
+ * spaces become `-`. "section" when nothing is left.
+ * @param {string} text
+ * @returns {string}
+ */
 export function slug(text) {
   return text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-') || 'section'
 }
@@ -388,16 +347,10 @@ function walk(nodes, fn) {
   }
 }
 
-// ─── Media ────────────────────────────────────────────────────────────────────
-
 /**
- * ::audio / ::video / ::image / ::img leaf directives.
- *
- * Unlike other leaf directives, a media element with no `src` is NOT dropped:
- * it is kept with `error: 'missing-src'` so a renderer can show a notice
- * instead of silently losing it. `src` and `type` are read from the raw
- * attributes, bypassing parseAttributes' number coercion — `src=12345` must
- * stay the text "12345".
+ * Unlike other directives, media with no `src` is kept, with
+ * `error: 'missing-src'`, so the reader sees a notice instead of nothing.
+ * `src` and `type` come from the raw attributes so `src=12345` stays text.
  */
 function transformMediaLeaf(node, nodeType) {
   const raw = node.attributes ?? {}
@@ -439,7 +392,6 @@ function sourceOf(node, source) {
   return source.slice(start, end)
 }
 
-/** Standard markdown image: ![alt](src "title"). */
 function transformImage(node) {
   const src = typeof node.url === 'string' && node.url.trim() !== '' ? node.url : null
   return createNode(IMAGE_NODE, {
@@ -452,14 +404,7 @@ function transformImage(node) {
   })
 }
 
-// ─── Attribute / style helpers ────────────────────────────────────────────────
-
-/**
- * Normalise directive attributes.
- * Plain decimal numbers are coerced; "true"/"false" strings become booleans.
- * Anything else stays text: "" (not 0), "0x10" (not 16), and `id` always,
- * so id=007 is still found as "007".
- */
+/** Decimal numbers and true/false are converted; `id` always stays text, so id=007 is "007". */
 function parseAttributes(raw) {
   const out = {}
   for (const [k, v] of Object.entries(raw)) {
@@ -470,14 +415,7 @@ function parseAttributes(raw) {
   return out
 }
 
-/**
- * Parse a :::style block's JSON content into a rules map.
- * Returns {} on parse error so a bad style block doesn't crash the document.
- *
- * The format is { "selector": { propKey: propValue } }
- * Selectors: type name ("ButtonNode"), id selector ("#my-btn"),
- *            or type+id ("panel#sidebar").
- */
+/** A bad style block gives {} and a warning, not a broken page. */
 function parseStyleRules(source) {
   try {
     const raw = JSON.parse(source.trim())
@@ -493,16 +431,8 @@ function parseStyleRules(source) {
 }
 
 /**
- * Extract the verbatim source text inside a container directive's body,
- * by slicing the original .hmd string using mdast position offsets.
- *
- * This bypasses markdown inline parsing entirely — critical for
- * :::script and :::style blocks, which must never have their content
- * reinterpreted as markdown (backticks, template literals, brackets,
- * etc. would otherwise be silently mangled).
- *
- * Falls back to extractTextContent() if position data is unavailable
- * (e.g. when the tree was constructed programmatically rather than parsed).
+ * A container's body, sliced from the source so Markdown can't mangle it
+ * (backticks and `${}` in scripts). Without positions, falls back to plain text.
  */
 function extractRawBody(node, source) {
   if (!source || !node.children?.length) return extractTextContent(node)
@@ -518,13 +448,7 @@ function extractRawBody(node, source) {
   return source.slice(start, end).trim()
 }
 
-/**
- * Extract the plain text content of a directive node's children.
- * Used for ::bigtext[TEXT] labels and as a fallback when raw source
- * slicing isn't available. NOT safe for script/style bodies (see
- * extractRawBody above) since it discards non-text inline nodes
- * (inlineCode, emphasis, etc.) rather than preserving verbatim source.
- */
+/** Text and inline code of a directive's label or body; other markup is dropped. */
 function extractTextContent(node) {
   if (!node.children?.length) return ''
   return node.children

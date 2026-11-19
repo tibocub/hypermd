@@ -1,16 +1,3 @@
-/**
- * HyperMD parser
- *
- * Parses a .hmd source string into a HyperDOM document tree.
- *
- * Usage:
- *   import { parse } from './src/parser.js'
- *   const doc = parse(source)
- *   // doc.nodes    → array of HyperDOM nodes (the renderable tree)
- *   // doc.styles   → collected StyleBlock rules
- *   // doc.scripts  → collected ScriptBlock sources
- */
-
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { directiveFromMarkdown } from 'mdast-util-directive'
 import { directive } from 'micromark-extension-directive'
@@ -25,22 +12,25 @@ import { gfmFootnoteFromMarkdown } from 'mdast-util-gfm-footnote'
 import { transform } from './transformer.js'
 
 /**
- * Parse a HyperMD source string.
+ * Parse HyperMD source into a document.
  *
- * @param {string} source  - raw .hmd content
- * @param {object} [opts]
- * @param {string} [opts.baseKey]  - Hypergraph key of this page (for error messages)
+ * @param {string} source - .hmd text
+ * @param {object} [opts] - unused
  * @returns {{
- *   nodes:   object[],
- *   styles:  object[],
+ *   nodes: object[],
+ *   styles: object[],
  *   scripts: object[],
- *   meta:    object,    // ::page{title description order}, {} when absent
- *   _mdast:  object,    // raw mdast root, useful for debugging
- * }}
+ *   queries: object[],
+ *   templates: object[],
+ *   meta: object,
+ *   _mdast: object,
+ * }} `nodes` is the HyperDOM tree. `styles` and `scripts` are the StyleBlock and
+ *   ScriptBlock nodes, which are not in the tree. `queries` and `templates` are
+ *   the QueryBlock and TemplateBlock nodes, which are. `meta` holds the
+ *   ::page{…} attributes ({} without one). `_mdast` is the Markdown syntax tree.
  */
 export function parse(source, opts = {}) {
-  // 1. Parse markdown with directives and the GFM parts we use (not GFM's
-  // bare-URL autolinks, which would change existing pages' text)
+  // Not the whole GFM bundle: its bare-URL autolinks would change existing pages' text
   const mdast = fromMarkdown(source, {
     extensions: [directive(), gfmTable(), gfmStrikethrough(), gfmTaskListItem(), gfmFootnote()],
     mdastExtensions: [
@@ -49,7 +39,6 @@ export function parse(source, opts = {}) {
     ],
   })
 
-  // 2. Transform mdast → HyperDOM (pass raw source for verbatim script/style extraction)
   const { nodes, styles, scripts, queries, templates, meta } = transform(mdast, source)
 
   return {
@@ -64,41 +53,17 @@ export function parse(source, opts = {}) {
 }
 
 /**
- * Apply collected style rules to the HyperDOM tree (mutates in place).
- * Called after parse() — styles are extracted from the document first,
- * then applied to the full tree so forward-references work.
+ * Merge style rules into the props of matching nodes, in place.
  *
- * Selectors supported, in match order (later matches win on conflicting
- * keys, same as CSS cascade-by-source-order — there is no specificity
- * weighting beyond that yet):
+ * Selectors, applied in this order so later ones win for the same prop:
+ * `Type`, `h1`…`h6`, `#id`, `Type#id`, `h2#id`. Later style blocks override
+ * earlier ones for the same selector. A rule's `render` key is passed through
+ * for the renderer, which draws the node as that type instead.
  *
- *   "ButtonNode"          - match by HyperDOM node type
- *   "h1" .. "h6"           - match Heading nodes at a specific depth
- *                            (CSS-familiar shorthand; "Heading" alone
- *                            matches all depths)
- *   "#my-id"               - match by id attribute
- *   "ButtonNode#my-id"     - type + id
- *   "h2#section-title"     - heading depth + id
- *
- * A rule's value is a plain prop-override object, with one reserved key:
- *
- *   "render": "BigTextNode"  - mount this node via a different NODE_MAP
- *                              entry than its default. This is how
- *                              "render every h1 as ASCII bigtext" is
- *                              expressed: { "h1": { "render": "BigTextNode" } }
- *                              The renderer (not hypermd) interprets this
- *                              key; hypermd only carries it through as a
- *                              regular prop so the style format stays in
- *                              one place rather than splitting "real" CSS
- *                              props from a separate renderer-override syntax.
- *
- * @param {object[]} nodes   - the nodes array from parse()
- * @param {object[]} styles  - the styles array from parse()
+ * @param {object[]} nodes - doc.nodes
+ * @param {object[]} styles - doc.styles
  */
 export function applyStyles(nodes, styles) {
-  // Flatten all rules from all style blocks into one map, in source order
-  // (later :::style blocks override earlier ones on key conflicts, same
-  // as CSS — later rules win).
   const rules = {}
   for (const styleBlock of styles) {
     Object.assign(rules, styleBlock.props.rules ?? {})
@@ -114,16 +79,10 @@ export function applyStyles(nodes, styles) {
   })
 }
 
-/**
- * Build the list of selectors a given node should be matched against,
- * from least to most specific. Order matters: later entries in this
- * array override earlier ones when both match (e.g. a type+id rule
- * wins over a bare type rule for the same prop).
- */
+/** Selectors that match a node, least specific first. */
 function selectorsFor(node) {
   const selectors = [node.type]
 
-  // Heading depth shorthand: h1..h6, matched in addition to "Heading"
   if (node.type === 'Heading' && node.props?.depth >= 1 && node.props?.depth <= 6) {
     selectors.push(`h${node.props.depth}`)
   }
@@ -138,8 +97,6 @@ function selectorsFor(node) {
 
   return selectors
 }
-
-// ─── Internal ─────────────────────────────────────────────────────────────────
 
 function walkNodes(nodes, fn) {
   for (const node of nodes) {
