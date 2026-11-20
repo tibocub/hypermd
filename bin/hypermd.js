@@ -5,6 +5,7 @@ const runtime = globalThis.Bare ?? globalThis.process
 const args = runtime.argv.slice(2)
 const usage = 'usage: hypermd build <folder> [--out <dir>] [--url <site address>]'
 
+/** @param {string} name */
 const flag = name => {
   const at = args.indexOf(name)
   return at < 0 ? undefined : (args[at + 1] && !args[at + 1].startsWith('--') ? args[at + 1] : null)
@@ -21,7 +22,8 @@ if (cmd !== 'build' || !inDir || inDir.startsWith('--') || outDir === null || ur
     const { pages, files, removed } = build(inDir, outDir, { url })
     console.log(`built ${pages.length} page(s), copied ${files.length} file(s), removed ${removed.length} old file(s)`)
   } catch (e) {
-    console.error(`hypermd build: ${e.message}`)
+    console.error(`hypermd build: ${/** @type {Error} */ (e).message}`) // build and fs throw only Errors
+
     runtime.exitCode = 1
   }
 }

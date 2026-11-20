@@ -105,13 +105,32 @@ Pages become `.html`, other files are copied, `_layout.hmd` wraps every page wit
 `index.html`, `404.html`, `sitemap.xml` and `.nojekyll` are made as needed. Details:
 **[docs/build.md](docs/build.md)**.
 
+## Types
+
+`src/` is plain JavaScript typed with JSDoc and checked by TypeScript in strict mode
+(`npm run typecheck`), with nothing to compile. Editors read those types: completion, hover docs
+and errors as you type, in JavaScript too. TypeScript users get `.d.ts` files for `hypermd` and
+`hypermd/src/build.js`, built by `npm run types` (into `dist/types/`, on `npm pack`), with no setup.
+The main shapes are exported as types: `HyperNode`, `Props`, `HyperDocument`, `ParsedDocument`,
+`PageMeta`, `RenderOptions`, `PageOptions`, `ExternalLoader`, `MenuEntry` and `TemplateContext`.
+
+```ts
+import { parse, type HyperNode } from 'hypermd'
+const first: HyperNode = parse('# Hi').nodes[0]
+```
+
+`props` is loosely typed (`Record<string, any>`): what it holds depends on the node type and on
+the page's own attributes, as listed in [docs/syntax.md](docs/syntax.md).
+
 ## Quick start
 
 ```bash
 npm install
 npm test           # tests on Node
 npm run test:bare  # tests on Bare
+npm run typecheck  # TypeScript, strict, over src/ and bin/
 ```
+
 
 Tests use [brittle](https://github.com/holepunchto/brittle) and live in `test/*.test.js`;
 `test/fixtures/site` is the sample site for the build test.

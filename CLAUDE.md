@@ -13,6 +13,11 @@ npm run test:bare  # Bare: run both
 - Code must run on Node and Bare. Bare has no `process` global; `fs` and `path` come through the
   `imports` map in `package.json`.
 - `test/html.test.js` fails if a node type in `src/nodes.js` has no HTML case.
+- **Types**: `npm run typecheck` (tsc strict over `src/` and `bin/`, `jsconfig.json`) must pass with
+  no error; `test/typecheck.test.js` fails otherwise. Real types in JSDoc (`@typedef`), not `object`
+  or `any`; a cast `/** @type {T} */ (x)` only where the checker can't see what the code knows, with
+  a one-line reason. New public types are re-exported from `src/index.js`.
+
 - HyperBBS links to this folder (`node_modules/hypermd`), so changes reach it at once. When you
   change the parser's output, also run HyperBBS's tests, including
   `test/brittle/media/hypermd-media-parse.js` for media.

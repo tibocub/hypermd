@@ -14,9 +14,31 @@
   "author": "",
   "type": "module",
   "main": "src/index.js",
+  "types": "./dist/types/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./src/build.js": {
+      "types": "./dist/types/src/build.d.ts",
+      "default": "./src/build.js"
+    },
+    "./package.json": "./package.json",
+    "./*": "./*"
+  },
+  "files": [
+    "bin",
+    "src",
+    "docs",
+    "dist/types"
+  ],
   "scripts": {
     "test": "brittle-node test/*.test.js",
-    "test:bare": "brittle-bare test/*.test.js"
+    "test:bare": "brittle-bare test/*.test.js",
+    "typecheck": "tsc -p jsconfig.json",
+    "types": "tsc -p jsconfig.json --noEmit false --declaration --emitDeclarationOnly --outDir dist/types",
+    "prepack": "npm run types"
   },
   "dependencies": {
     "bare-fs": "^4.7.2",
@@ -31,10 +53,13 @@
     "micromark-extension-gfm-footnote": "^2.1.0",
     "micromark-extension-gfm-strikethrough": "^2.1.0",
     "micromark-extension-gfm-table": "^2.1.2",
-    "micromark-extension-gfm-task-list-item": "^2.1.0"
+    "micromark-extension-gfm-task-list-item": "^2.1.0",
+    "@types/mdast": "^4.0.4"
   },
   "devDependencies": {
-    "brittle": "^4.0.2"
+    "@types/node": "^26.6.6",
+    "brittle": "^4.0.2",
+    "typescript": "~5.9"
   },
   "bin": {
     "hypermd": "bin/hypermd.js"

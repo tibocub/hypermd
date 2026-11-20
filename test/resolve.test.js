@@ -44,3 +44,10 @@ test('failed loads leave empty results and an error, never throw', async t => {
     t.ok(s.props._loadError, s.props.src + ' has an error')
   }
 })
+
+test('resolveExternals: a loader rejecting with a non-Error still sets _loadError', async t => {
+  const doc = parse('::style{src=a.hcss}\n::script{src=a.js}')
+  await resolveExternals(doc, async () => { throw 'offline' }) // eslint-disable-line no-throw-literal
+  t.is(doc.scripts[0].props._loadError, 'offline')
+  t.is(doc.styles[0].props._loadError, 'offline')
+})

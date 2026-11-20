@@ -171,3 +171,7 @@ test('pageHref', t => {
   t.is(pageHref('hyper://k/a.hmd'), 'hyper://k/a.hmd', 'other schemes untouched')
   t.is(pageHref('//cdn.x/a.hmd'), '//cdn.x/a.hmd')
 })
+
+test('pageHref: a line break after ? or # does not throw', t => {
+  t.is(pageHref('a.hmd?b\nc'), 'a.html?b\nc')
+})
