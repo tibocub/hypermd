@@ -135,7 +135,16 @@ function transformNode(node, ctx) {
  * @returns {HyperNode[]}
  */
 function transformAll(list, ctx) {
-  return list.map(n => transformNode(n, ctx)).flat().filter(n => n !== null)
+  return /** @type {HyperNode[]} */ (list.map(n => transformNode(n, ctx)).flat().filter(Boolean)) // filter(Boolean) doesn't narrow
+}
+
+/**
+ * Children of any mdast node, [] for a leaf or a caller's node without them.
+ * @param {Nodes} node
+ * @returns {Nodes[]}
+ */
+function childrenOf(node) {
+  return /** @type {{ children?: Nodes[] }} */ (node).children ?? []
 }
 
 /**
@@ -143,7 +152,7 @@ function transformAll(list, ctx) {
  * @param {Context} ctx
  */
 function transformChildren(node, ctx) {
-  return 'children' in node ? transformAll(node.children, ctx) : []
+  return transformAll(childrenOf(node), ctx)
 }
 
 /**
@@ -315,7 +324,7 @@ function transformParagraph(node, ctx) {
   for (const child of node.children) {
     if (isImage(child)) {
       flush()
-      out.push(...transformAll([child], ctx))
+      out.push(/** @type {HyperNode} */ (transformNode(child, ctx))) // an image gives one node
     } else {
       run.push(child)
     }
@@ -355,7 +364,7 @@ function footnoteSection(ctx) {
  */
 function collectFootnotes(node, out) {
   if (node.type === 'footnoteDefinition' && !(node.identifier in out)) out[node.identifier] = node
-  if ('children' in node) for (const child of node.children) collectFootnotes(child, out)
+  for (const child of childrenOf(node)) collectFootnotes(child, out)
   return out
 }
 
@@ -480,7 +489,8 @@ function resolveReference(node, ctx) {
  */
 function collectDefinitions(node, out) {
   if (node.type === 'definition' && !(node.identifier in out)) out[node.identifier] = node
-  if ('children' in node) for (const child of node.children) collectDefinitions(child, out)
+  for (const child of childrenOf(node)) collectDefinitions(child, out)
+
   return out
 }
 
