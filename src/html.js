@@ -4,11 +4,30 @@ import { plainText } from './nodes.js'
 
 export { plainText }
 
+/** @import { HyperNode, PageMeta } from './nodes.js' */
+
+/**
+ * @typedef {object} RenderOptions
+ * @property {(url: string) => string} [href] - rewrites every link and media address
+ */
+
+/**
+ * @typedef {object} PageOptions
+ * @property {string} [title] - default: pageTitle(doc)
+ * @property {string} [description] - default: ::page{description}; no meta tag without one
+ * @property {string} [base] - address for <base href>
+ * @property {string[]} [styles] - stylesheet addresses, as <link>
+ * @property {string[]} [scripts] - script addresses, as <script type="module">
+ * @property {string} [lang] - default "en"
+ * @property {(url: string) => string} [href] - as in renderHTML
+ */
+
+/** @type {Record<string, string>} */
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 
 /**
  * Escape `& < > " '`. null and undefined become "".
- * @param {*} value
+ * @param {unknown} value
  * @returns {string}
  */
 export function escapeHTML(value) {
@@ -31,9 +50,8 @@ export function safeURL(url) {
  * Render HyperDOM nodes to an HTML fragment. Every element gets a
  * `hmd-<NodeType>` class. Never writes <script>. Style rules are ignored.
  *
- * @param {object[]} nodes
- * @param {object} [opts]
- * @param {(url: string) => string} [opts.href] - rewrites every link and media address
+ * @param {HyperNode[]} nodes
+ * @param {RenderOptions} [opts]
  * @returns {string}
  */
 export function renderHTML(nodes, opts = {}) {
@@ -45,15 +63,8 @@ export function renderHTML(nodes, opts = {}) {
  * `<main class="hmd-page">`, or, for a document from applyLayout(), the
  * layout's ::content is the <main>. The page's :::script blocks are not included.
  *
- * @param {object} doc - from parse() or applyLayout()
- * @param {object} [opts]
- * @param {string} [opts.title] - default: pageTitle(doc)
- * @param {string} [opts.description] - default: ::page{description}; no meta tag without one
- * @param {string} [opts.base] - address for <base href>
- * @param {string[]} [opts.styles] - stylesheet addresses, as <link>
- * @param {string[]} [opts.scripts] - script addresses, as <script type="module">
- * @param {string} [opts.lang] - default "en"
- * @param {(url: string) => string} [opts.href] - as in renderHTML
+ * @param {{ nodes: HyperNode[], meta?: PageMeta, layout?: boolean }} doc - from parse() or applyLayout()
+ * @param {PageOptions} [opts]
  * @returns {string}
  */
 export function renderPage(doc, opts = {}) {
@@ -73,7 +84,7 @@ export function renderPage(doc, opts = {}) {
 
 /**
  * The page's title: ::page{title}, else the text of the first top-level heading, else "".
- * @param {{ nodes: object[], meta?: object }} doc
+ * @param {{ nodes: HyperNode[], meta?: PageMeta }} doc
  * @returns {string}
  */
 export function pageTitle(doc) {
@@ -82,32 +93,59 @@ export function pageTitle(doc) {
   return heading ? plainText(heading) : ''
 }
 
-// Footnote labels are free text; keep the id one word
+/**
+ * Footnote labels are free text; keep the id one word.
+ * @param {unknown} identifier
+ */
 function footnoteId(identifier) {
   return String(identifier ?? '').replace(/\s+/g, '-')
 }
 
+/**
+ * @param {string} url
+ * @param {RenderOptions} [opts]
+ */
 function attr(url, opts = {}) {
   return escapeHTML(safeURL(opts.href ? opts.href(url) : url))
 }
 
+/**
+ * @param {HyperNode} node
+ * @param {Record<string, unknown>} [extra]
+ */
 function attrs(node, extra = {}) {
-  const all = { id: node.id, class: `hmd-${node.type}`, ...extra }
+  /** @type {Record<string, unknown>} */
+  const all = { id: node.id,
+ class: `hmd-${node.type}`, ...extra }
   return Object.entries(all)
     .filter(([, v]) => v != null && v !== false)
     .map(([k, v]) => (v === true ? ` ${k}` : ` ${k}="${escapeHTML(v)}"`))
     .join('')
 }
 
+/**
+ * @param {string} name
+ * @param {HyperNode} node
+ * @param {string} inner
+ * @param {Record<string, unknown>} [extra]
+ */
 function tag(name, node, inner, extra) {
   return `<${name}${attrs(node, extra)}>${inner}</${name}>`
 }
 
-// Only a plain color word or hex code may reach a style attribute
+/**
+ * Only a plain color word or hex code may reach a style attribute.
+ * @param {unknown} value
+ */
 function cssColor(value) {
   return typeof value === 'string' && /^#?[\w-]+$/.test(value) ? value : null
 }
 
+/**
+ * ::select options, from page text: any JSON value may come in.
+ * @param {unknown} raw
+ * @returns {({ name?: unknown, value?: unknown } | null | undefined)[]}
+ */
 function options(raw) {
   try {
     const list = typeof raw === 'string' ? JSON.parse(raw) : raw
@@ -117,6 +155,10 @@ function options(raw) {
   }
 }
 
+/**
+ * @param {HyperNode} node
+ * @param {RenderOptions} opts
+ */
 function media(node, opts) {
   const p = node.props
   const label = p.label ?? ''
@@ -134,6 +176,11 @@ function media(node, opts) {
   return tag('figure', node, `<${el} controls preload="none">${source}${fallback}</${el}>${caption}`)
 }
 
+/**
+ * @param {HyperNode} node
+ * @param {RenderOptions} opts
+ * @returns {string}
+ */
 function renderNode(node, opts) {
   const kids = () => renderHTML(node.children ?? [], opts)
   const p = node.props ?? {}
@@ -206,7 +253,8 @@ function renderNode(node, opts) {
       return tag('button', node, escapeHTML(p.label ?? ''), { type: 'button' }) + '\n'
     case 'SelectNode': {
       const items = options(p.options).map((o, i) =>
-        `<option value="${escapeHTML(o.value ?? o.name ?? i)}"${i === (p.selectedIndex ?? 0) ? ' selected' : ''}>${escapeHTML(o.name ?? o.value ?? '')}</option>`)
+        `<option value="${escapeHTML(o?.value ?? o?.name ?? i)}"${i === (p.selectedIndex ?? 0) ? ' selected' : ''}>${escapeHTML(o?.name ?? o?.value ?? '')}</option>`)
+
       return tag('select', node, items.join(''), { name: node.id }) + '\n'
     }
     case 'MarqueeNode': return tag('div', node, escapeHTML(p.label ?? '')) + '\n'

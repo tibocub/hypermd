@@ -11,18 +11,41 @@ import {
   plainText,
 } from './nodes.js'
 
+/** @import { HyperNode, HyperDocument, PageMeta, Props } from './nodes.js' */
+/** @import { Nodes, Parents, Root, Heading, Paragraph, PhrasingContent, Table, ImageReference, Definition, FootnoteDefinition } from 'mdast' */
+/** @import { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive' */
+
+/**
+ * State shared while transforming one document.
+ * @typedef {object} Context
+ * @property {HyperNode[]} styles
+ * @property {HyperNode[]} scripts
+ * @property {HyperNode[]} queries
+ * @property {HyperNode[]} templates
+ * @property {PageMeta} meta
+ * @property {string} source
+ * @property {Record<string, Definition>} definitions
+ * @property {Record<string, FootnoteDefinition>} footnoteDefs
+ * @property {Map<string, number>} footnotes - identifier → number, in order of first use
+ */
+
+/**
+ * An image's address and text: from `![alt](url "title")`, or `![alt][ref]` through its definition.
+ * @typedef {{ alt?: string | null, url: string | null, title?: string | null }} ImageLike
+ */
+
 /**
  * Turn a Markdown syntax tree (mdast, with directives) into a HyperDOM document.
  * parse() calls this; it is exported for callers that build mdast themselves.
  *
- * @param {object} mdastRoot - root from mdast-util-from-markdown
+ * @param {Root} mdastRoot - root from mdast-util-from-markdown
  * @param {string} [source] - the text it was parsed from. Script, style and
  *   template bodies are cut from it verbatim; without it they fall back to
  *   their plain text.
- * @returns {{ nodes: object[], styles: object[], scripts: object[],
- *   queries: object[], templates: object[], meta: object }} as parse(), without `_mdast`
+ * @returns {HyperDocument} as parse(), without `_mdast`
  */
 export function transform(mdastRoot, source = '') {
+  /** @type {Context} */
   const ctx = {
     styles: [],
     scripts: [],
@@ -32,14 +55,10 @@ export function transform(mdastRoot, source = '') {
     source,
     definitions: collectDefinitions(mdastRoot, {}),
     footnoteDefs: collectFootnotes(mdastRoot, {}),
-    footnotes: new Map(), // identifier → number, in order of first use
+    footnotes: new Map(),
   }
 
-  const nodes = mdastRoot.children
-    .map(n => transformNode(n, ctx))
-    .flat() // a paragraph containing images becomes several nodes
-    .filter(Boolean)
-    .filter(n => !isStrayFence(n))
+  const nodes = transformAll(mdastRoot.children, ctx).filter(n => !isStrayFence(n))
 
   if (ctx.footnotes.size) nodes.push(footnoteSection(ctx))
   linkHeadings(nodes)
@@ -47,7 +66,10 @@ export function transform(mdastRoot, source = '') {
   return { nodes, styles: ctx.styles, scripts: ctx.scripts, queries: ctx.queries, templates: ctx.templates, meta: ctx.meta }
 }
 
-/** A `:::` with no opener comes through as a paragraph of that text. */
+/**
+ * A `:::` with no opener comes through as a paragraph of that text.
+ * @param {HyperNode} node
+ */
 function isStrayFence(node) {
   if (node.type !== 'Paragraph') return false
   if (node.children.length !== 1) return false
@@ -55,6 +77,11 @@ function isStrayFence(node) {
   return child.type === 'Text' && child.props?.value?.trim() === ':::'
 }
 
+/**
+ * @param {Nodes} node
+ * @param {Context} ctx
+ * @returns {HyperNode | HyperNode[] | null} several nodes for a paragraph containing images
+ */
 function transformNode(node, ctx) {
   if (node.type === 'containerDirective') return transformContainer(node, ctx)
   if (node.type === 'leafDirective')      return transformLeaf(node, ctx)
@@ -102,11 +129,27 @@ function transformNode(node, ctx) {
   }
 }
 
-function transformChildren(node, ctx) {
-  if (!node.children) return []
-  return node.children.map(n => transformNode(n, ctx)).flat().filter(Boolean)
+/**
+ * @param {Nodes[]} list
+ * @param {Context} ctx
+ * @returns {HyperNode[]}
+ */
+function transformAll(list, ctx) {
+  return list.map(n => transformNode(n, ctx)).flat().filter(n => n !== null)
 }
 
+/**
+ * @param {Nodes} node
+ * @param {Context} ctx
+ */
+function transformChildren(node, ctx) {
+  return 'children' in node ? transformAll(node.children, ctx) : []
+}
+
+/**
+ * @param {ContainerDirective} node
+ * @param {Context} ctx
+ */
 function transformContainer(node, ctx) {
   const nodeType = DIRECTIVE_MAP[node.name]
 
@@ -148,6 +191,10 @@ function transformContainer(node, ctx) {
   return hyperNode
 }
 
+/**
+ * @param {LeafDirective} node
+ * @param {Context} ctx
+ */
 function transformLeaf(node, ctx) {
   const nodeType = DIRECTIVE_MAP[node.name]
 
@@ -214,6 +261,10 @@ function transformLeaf(node, ctx) {
   return createNode(nodeType, props)
 }
 
+/**
+ * @param {TextDirective} node
+ * @param {Context} ctx
+ */
 function transformInlineDirective(node, ctx) {
   const nodeType = DIRECTIVE_MAP[node.name]
   // Unknown `:word` is ordinary text ("Note:abc", ":smile"), keep it verbatim
@@ -230,11 +281,19 @@ function transformInlineDirective(node, ctx) {
   return createNode(nodeType, props, children)
 }
 
+/**
+ * @param {Heading} node
+ * @param {Context} ctx
+ */
 function transformHeading(node, ctx) {
   const children = transformChildren(node, ctx)
   return createNode(HEADING, { depth: node.depth }, children)
 }
 
+/**
+ * @param {Paragraph} node
+ * @param {Context} ctx
+ */
 function transformParagraph(node, ctx) {
   // Images are lifted out: the terminal renderer flattens a paragraph to one
   // line of text, where an image would vanish. Deeper ones (in a link) stay.
@@ -243,10 +302,12 @@ function transformParagraph(node, ctx) {
     return createNode(PARAGRAPH, {}, children)
   }
 
+  /** @type {HyperNode[]} */
   const out = []
+  /** @type {PhrasingContent[]} */
   let run = []
   const flush = () => {
-    const children = run.map(n => transformNode(n, ctx)).flat().filter(Boolean)
+    const children = transformAll(run, ctx)
     const blank = children.every(c => c.type === TEXT && !String(c.props.value ?? '').trim())
     if (children.length && !blank) out.push(createNode(PARAGRAPH, {}, children))
     run = []
@@ -254,7 +315,7 @@ function transformParagraph(node, ctx) {
   for (const child of node.children) {
     if (isImage(child)) {
       flush()
-      out.push(transformNode(child, ctx))
+      out.push(...transformAll([child], ctx))
     } else {
       run.push(child)
     }
@@ -263,6 +324,10 @@ function transformParagraph(node, ctx) {
   return out
 }
 
+/**
+ * @param {Table} node
+ * @param {Context} ctx
+ */
 function transformTable(node, ctx) {
   const align = node.align ?? []
   const rows = (node.children ?? []).map((row, r) =>
@@ -271,7 +336,10 @@ function transformTable(node, ctx) {
   return createNode(TABLE, { align }, rows)
 }
 
-/** One Footnotes node with every referenced definition, numbered in order of first use. */
+/**
+ * One Footnotes node with every referenced definition, numbered in order of first use.
+ * @param {Context} ctx
+ */
 function footnoteSection(ctx) {
   const defs = []
   // Map iteration also visits footnotes first referenced inside another footnote
@@ -281,9 +349,13 @@ function footnoteSection(ctx) {
   return createNode(FOOTNOTES, {}, defs)
 }
 
+/**
+ * @param {Nodes} node
+ * @param {Record<string, FootnoteDefinition>} out
+ */
 function collectFootnotes(node, out) {
   if (node.type === 'footnoteDefinition' && !(node.identifier in out)) out[node.identifier] = node
-  for (const child of node.children ?? []) collectFootnotes(child, out)
+  if ('children' in node) for (const child of node.children) collectFootnotes(child, out)
   return out
 }
 
@@ -291,11 +363,15 @@ function collectFootnotes(node, out) {
  * Give every heading a stable id from its text ("Get started" → "get-started",
  * repeats → "-1", "-2"), never reusing an id set elsewhere on the page, then
  * fill each ::toc with links to those ids.
+ * @param {HyperNode[]} nodes
  */
 function linkHeadings(nodes) {
   const seen = new Set()
+  /** @type {HyperNode[]} */
   const headings = []
+  /** @type {HyperNode[]} */
   const tocs = []
+
   walk(nodes, n => {
     if (n.id != null) seen.add(String(n.id))
     if (n.type === HEADING) headings.push(n)
@@ -325,14 +401,19 @@ export function slug(text) {
   return text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-') || 'section'
 }
 
-/** Nested List of links; a heading nests under the closest earlier heading of lower depth. */
+/**
+ * Nested List of links; a heading nests under the closest earlier heading of lower depth.
+ * @param {HyperNode[]} headings
+ */
 function tocList(headings) {
   const root = createNode(LIST, { ordered: false })
+  /** @type {{ depth: number, item?: HyperNode, list?: HyperNode }[]} */
   const stack = [{ depth: 0, list: root }]
   for (const h of headings) {
-    while (stack.length > 1 && stack.at(-1).depth >= h.props.depth) stack.pop()
-    const top = stack.at(-1)
-    if (!top.list) top.item.children.push(top.list = createNode(LIST, { ordered: false }))
+    while (stack.length > 1 && stack[stack.length - 1].depth >= h.props.depth) stack.pop()
+    const top = stack[stack.length - 1]
+    // Only the root entry has no item, and it always has a list
+    if (!top.list) /** @type {HyperNode} */ (top.item).children.push(top.list = createNode(LIST, { ordered: false }))
     const item = createNode(LIST_ITEM, {}, [createNode(LINK, { url: '#' + h.id, title: null }, [createNode(TEXT, { value: plainText(h) })])])
     top.list.children.push(item)
     stack.push({ depth: h.props.depth, item })
@@ -340,6 +421,10 @@ function tocList(headings) {
   return root
 }
 
+/**
+ * @param {HyperNode[]} nodes
+ * @param {(node: HyperNode) => void} fn
+ */
 function walk(nodes, fn) {
   for (const n of nodes) {
     fn(n)
@@ -351,6 +436,8 @@ function walk(nodes, fn) {
  * Unlike other directives, media with no `src` is kept, with
  * `error: 'missing-src'`, so the reader sees a notice instead of nothing.
  * `src` and `type` come from the raw attributes so `src=12345` stays text.
+ * @param {LeafDirective} node
+ * @param {string} nodeType
  */
 function transformMediaLeaf(node, nodeType) {
   const raw = node.attributes ?? {}
@@ -367,24 +454,41 @@ function transformMediaLeaf(node, nodeType) {
   return createNode(nodeType, props)
 }
 
+/**
+ * @param {Nodes} node
+ * @returns {node is import('mdast').Image | ImageReference}
+ */
 function isImage(node) {
   return node.type === 'image' || node.type === 'imageReference'
 }
 
-/** `![alt][ref]` → the image node shape of `![alt](url "title")`, via its [ref]: definition. */
+/**
+ * `![alt][ref]` → the image node shape of `![alt](url "title")`, via its [ref]: definition.
+ * @param {ImageReference} node
+ * @param {Context} ctx
+ * @returns {ImageLike}
+ */
 function resolveReference(node, ctx) {
   const def = ctx.definitions[node.identifier]
   return { alt: node.alt, url: def?.url ?? null, title: def?.title ?? null }
 }
 
-/** `[ref]: url "title"` lines can sit anywhere, even after their first use. */
+/**
+ * `[ref]: url "title"` lines can sit anywhere, even after their first use.
+ * @param {Nodes} node
+ * @param {Record<string, Definition>} out
+ */
 function collectDefinitions(node, out) {
   if (node.type === 'definition' && !(node.identifier in out)) out[node.identifier] = node
-  for (const child of node.children ?? []) collectDefinitions(child, out)
+  if ('children' in node) for (const child of node.children) collectDefinitions(child, out)
   return out
 }
 
-/** The exact source text of a node, or its plain text when positions are missing. */
+/**
+ * The exact source text of a node, or its plain text when positions are missing.
+ * @param {TextDirective} node
+ * @param {string} source
+ */
 function sourceOf(node, source) {
   const start = node.position?.start?.offset
   const end = node.position?.end?.offset
@@ -392,6 +496,7 @@ function sourceOf(node, source) {
   return source.slice(start, end)
 }
 
+/** @param {ImageLike} node */
 function transformImage(node) {
   const src = typeof node.url === 'string' && node.url.trim() !== '' ? node.url : null
   return createNode(IMAGE_NODE, {
@@ -404,18 +509,27 @@ function transformImage(node) {
   })
 }
 
-/** Decimal numbers and true/false are converted; `id` always stays text, so id=007 is "007". */
+/**
+ * Decimal numbers and true/false are converted; `id` always stays text, so id=007 is "007".
+ * @param {Record<string, string | null | undefined>} raw
+ * @returns {Props}
+ */
 function parseAttributes(raw) {
+  /** @type {Props} */
   const out = {}
   for (const [k, v] of Object.entries(raw)) {
     if (v === 'true')  { out[k] = true;  continue }
     if (v === 'false') { out[k] = false; continue }
-    out[k] = k !== 'id' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v
+    out[k] = k !== 'id' && typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v
   }
   return out
 }
 
-/** A bad style block gives {} and a warning, not a broken page. */
+/**
+ * A bad style block gives {} and a warning, not a broken page.
+ * @param {string} source
+ * @returns {Record<string, Props>}
+ */
 function parseStyleRules(source) {
   try {
     const raw = JSON.parse(source.trim())
@@ -425,7 +539,7 @@ function parseStyleRules(source) {
     }
     return raw
   } catch (e) {
-    console.warn('[hypermd] failed to parse :::style block:', e.message)
+    console.warn('[hypermd] failed to parse :::style block:', /** @type {Error} */ (e).message) // JSON.parse throws only SyntaxError
     return {}
   }
 }
@@ -433,6 +547,8 @@ function parseStyleRules(source) {
 /**
  * A container's body, sliced from the source so Markdown can't mangle it
  * (backticks and `${}` in scripts). Without positions, falls back to plain text.
+ * @param {ContainerDirective} node
+ * @param {string} source
  */
 function extractRawBody(node, source) {
   if (!source || !node.children?.length) return extractTextContent(node)
@@ -448,8 +564,13 @@ function extractRawBody(node, source) {
   return source.slice(start, end).trim()
 }
 
-/** Text and inline code of a directive's label or body; other markup is dropped. */
+/**
+ * Text and inline code of a directive's label or body; other markup is dropped.
+ * @param {Parents} node
+ * @returns {string}
+ */
 function extractTextContent(node) {
+
   if (!node.children?.length) return ''
   return node.children
     .map(c => {

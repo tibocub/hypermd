@@ -3,7 +3,19 @@
  * src/build.js, which is kept out of here because it needs a filesystem.
  */
 
+/** @typedef {import('./nodes.js').HyperNode} HyperNode */
+/** @typedef {import('./nodes.js').Props} Props */
+/** @typedef {import('./nodes.js').HyperDocument} HyperDocument */
+/** @typedef {import('./nodes.js').PageMeta} PageMeta */
+/** @typedef {import('./parser.js').ParsedDocument} ParsedDocument */
+/** @typedef {import('./html.js').RenderOptions} RenderOptions */
+/** @typedef {import('./html.js').PageOptions} PageOptions */
+/** @typedef {import('./resolve.js').ExternalLoader} ExternalLoader */
+/** @typedef {import('./site.js').MenuEntry} MenuEntry */
+/** @typedef {import('./template-engine.js').TemplateContext} TemplateContext */
+
 export { parse, applyStyles } from './parser.js'
+
 export { transform } from './transformer.js'
 export { resolveExternals } from './resolve.js'
 export { interpolate } from './template-engine.js'

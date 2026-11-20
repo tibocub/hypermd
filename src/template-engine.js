@@ -1,22 +1,33 @@
 /**
+ * One data item for interpolate(), e.g. { entity, content, tags, relations, index, route }.
+ * @typedef {{ tags?: string[], [key: string]: unknown }} TemplateContext
+ */
+
+/**
  * Fill the `{{path|filter:arg}}` holes of a template with one data item.
  * Runs on the source, before parsing, so holes work anywhere, attributes
  * included. A missing value becomes an empty string. Paths and filters are
  * listed in docs/syntax.md.
  *
  * @param {string} templateSource - a :::template body (props.templateSource)
- * @param {object} context - one item, e.g. { entity, content, tags, relations, index, route }
+ * @param {TemplateContext} context - one item
  * @returns {string} HyperMD source, ready for parse()
  */
 export function interpolate(templateSource, context) {
-  return templateSource.replace(/\{\{([^}]+)\}\}/g, (_, expr) => {
+  return templateSource.replace(/\{\{([^}]+)\}\}/g, (_, /** @type {string} */ expr) => {
+
     const [path, ...filterParts] = expr.trim().split('|')
     const raw = resolvePath(path.trim(), context)
     return applyFilters(raw, filterParts.map(f => f.trim()))
   })
 }
 
-/** Dotted path in the context, plus `tags` (joined) and `tag:prefix` (first match, prefix removed). */
+/**
+ * Dotted path in the context, plus `tags` (joined) and `tag:prefix` (first match, prefix removed).
+ * @param {string} path
+ * @param {TemplateContext} context
+ * @returns {string}
+ */
 function resolvePath(path, context) {
   if (path.startsWith('tag:')) {
     const prefix = path.slice(4)
@@ -29,16 +40,22 @@ function resolvePath(path, context) {
   }
 
   const parts = path.split('.')
+  /** @type {unknown} */
   let val = context
   for (const part of parts) {
     if (val == null) return ''
-    val = val[part]
+    val = /** @type {Record<string, unknown>} */ (val)[part] // any value; a primitive reads its own properties
+
   }
 
   if (val == null) return ''
   return String(val)
 }
 
+/**
+ * @param {string} value
+ * @param {string[]} filters
+ */
 function applyFilters(value, filters) {
   let out = value
   for (const filter of filters) {
@@ -47,6 +64,11 @@ function applyFilters(value, filters) {
   return out
 }
 
+/**
+ * @param {string} value
+ * @param {string} filter - `name` or `name:arg`
+ * @returns {string}
+ */
 function applyFilter(value, filter) {
   const colonIdx = filter.indexOf(':')
   const name = colonIdx >= 0 ? filter.slice(0, colonIdx) : filter
@@ -95,7 +117,9 @@ function applyFilter(value, filter) {
   }
 }
 
+/** @param {Date} date */
 function formatRelative(date) {
+
   const diff = Date.now() - date.getTime()
   const abs  = Math.abs(diff)
   const future = diff < 0

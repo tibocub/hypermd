@@ -8,6 +8,8 @@ import { createNode, plainText } from './nodes.js'
 import { renderPage, escapeHTML } from './html.js'
 import { applyLayout, siteMenu } from './site.js'
 
+/** @import { HyperNode, HyperDocument } from './nodes.js' */
+
 const MANIFEST = '.hypermd-build'
 
 /**
@@ -31,12 +33,19 @@ export function build(inDir, outDir = path.join(inDir, '_site'), opts = {}) {
   const sources = walk(inDir, '', skip)
   const css = sources.filter(rel => !rel.includes('/') && rel.endsWith('.css')).sort()
   const base = opts.url ? String(opts.url).replace(/\/?$/, '/') : null
+  /** @type {string[]} */
   const written = []
+  /** @type {string[]} */
   const files = []
+  /** @type {(rel: string, data: string | Uint8Array) => void} */
   const out = (rel, data) => { write(outDir, rel, data); written.push(rel) }
 
-  const isPartial = rel => rel.endsWith('.hmd') && rel.split('/').pop().startsWith('_')
-  const entries = [] // { path, doc }
+  /** @param {string} rel */
+  const isPartial = rel => rel.endsWith('.hmd') && /** @type {string} */ (rel.split('/').pop()).startsWith('_') // split gives at least one part
+
+
+  /** @type {{ path: string, doc: HyperDocument }[]} */
+  const entries = []
   for (const rel of sources) {
     if (isPartial(rel)) continue
     if (rel.endsWith('.hmd')) {
@@ -48,7 +57,9 @@ export function build(inDir, outDir = path.join(inDir, '_site'), opts = {}) {
   }
 
   // Made as nodes, not markdown, so odd file names can't break them
+  /** @param {string} value */
   const text = value => createNode('Text', { value })
+  /** @param {string} url @param {string} label */
   const link = (url, label) => createNode('Link', { url }, [text(label)])
   if (!entries.some(e => e.path === 'index.hmd')) {
     const items = entries.filter(e => e.path !== '404.hmd')
@@ -68,6 +79,7 @@ export function build(inDir, outDir = path.join(inDir, '_site'), opts = {}) {
   const listed = entries.filter(e => e.path !== '404.hmd')
   const menu = siteMenu(listed)
 
+  /** @type {string[]} */
   const pages = []
   for (const { path: rel, doc: page } of entries) {
     const up = '../'.repeat(rel.split('/').length - 1)
@@ -84,6 +96,7 @@ export function build(inDir, outDir = path.join(inDir, '_site'), opts = {}) {
   }
 
   if (base) {
+    /** @param {string} rel */
     const loc = rel => base + encodeURI(htmlPath(rel).replace(/(^|\/)index\.html$/, '$1'))
     const urls = menu.map(m => `<url><loc>${escapeHTML(loc(m.path))}</loc></url>`)
     out('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`)
@@ -105,22 +118,33 @@ export function build(inDir, outDir = path.join(inDir, '_site'), opts = {}) {
  */
 export function pageHref(url, up = '') {
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('//') || url.startsWith('#')) return url
-  const [, file, rest] = url.match(/^([^?#]*)(.*)$/)
+  const [, file, rest] = /** @type {RegExpMatchArray} */ (url.match(/^([^?#]*)(.*)$/s)) // matches any string
   const target = file.startsWith('/') ? up + file.slice(1) : file
   return (target.endsWith('.hmd') ? htmlPath(target) : target) + rest
 }
 
+/** @param {string} rel */
 function htmlPath(rel) {
   return rel.replace(/\.hmd$/, '.html')
 }
 
+/**
+ * @param {HyperNode[]} nodes - the first is the title heading
+ * @returns {HyperDocument}
+ */
 function doc(nodes) {
   return { nodes, styles: [], scripts: [], queries: [], templates: [], meta: { title: plainText(nodes[0]) } }
 }
 
-/** Delete what the previous build wrote and this one did not, and folders left empty. */
+/**
+ * Delete what the previous build wrote and this one did not, and folders left empty.
+ * @param {string} outDir
+ * @param {string[]} written
+ * @returns {string[]}
+ */
 function removeStale(outDir, written) {
   const root = path.resolve(outDir)
+  /** @type {unknown} */
   let before = []
   try {
     before = JSON.parse(fs.readFileSync(path.join(outDir, MANIFEST), 'utf8'))
@@ -146,8 +170,15 @@ function removeStale(outDir, written) {
   return removed
 }
 
-/** Site-relative file paths, always with `/`. */
+/**
+ * Site-relative file paths, always with `/`.
+ * @param {string} root
+ * @param {string} rel
+ * @param {string} skip - resolved folder to leave out
+ * @returns {string[]}
+ */
 function walk(root, rel, skip) {
+  /** @type {string[]} */
   const out = []
   for (const entry of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
     if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
@@ -161,7 +192,13 @@ function walk(root, rel, skip) {
   return out
 }
 
+/**
+ * @param {string} outDir
+ * @param {string} rel
+ * @param {string | Uint8Array} data
+ */
 function write(outDir, rel, data) {
+
   const to = path.join(outDir, ...rel.split('/'))
   fs.mkdirSync(path.dirname(to), { recursive: true })
   fs.writeFileSync(to, data)

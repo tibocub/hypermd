@@ -1,3 +1,5 @@
+/** @import { HyperNode } from './nodes.js' */
+
 /**
  * Where a ::script{src} or ::style{src} comes from is up to the host
  * (a Hypergraph read in HyperBBS, a file or a fetch elsewhere).
@@ -22,7 +24,7 @@
  * await resolveExternals(doc, src => readFile(src, 'utf8'))
  * applyStyles(doc.nodes, doc.styles)
  *
- * @param {{ scripts: object[], styles: object[] }} doc - from parse()
+ * @param {{ scripts: HyperNode[], styles: HyperNode[] }} doc - from parse()
  * @param {ExternalLoader} loader
  * @returns {Promise<void>}
  */
@@ -38,16 +40,24 @@ export async function resolveExternals(doc, loader) {
   await Promise.all([...scriptJobs, ...styleJobs])
 }
 
+/**
+ * @param {HyperNode} node
+ * @param {ExternalLoader} loader
+ */
 async function resolveScript(node, loader) {
   try {
     node.props.source = await loader(node.props.src, 'script')
   } catch (e) {
-    console.warn(`[hypermd] failed to load external script "${node.props.src}":`, e.message)
+    console.warn(`[hypermd] failed to load external script "${node.props.src}":`, errorMessage(e))
     node.props.source = ''
-    node.props._loadError = e.message
+    node.props._loadError = errorMessage(e)
   }
 }
 
+/**
+ * @param {HyperNode} node
+ * @param {ExternalLoader} loader
+ */
 async function resolveStyle(node, loader) {
   try {
     const raw = await loader(node.props.src, 'style')
@@ -57,12 +67,22 @@ async function resolveStyle(node, loader) {
     }
     node.props.rules = parsed
   } catch (e) {
-    console.warn(`[hypermd] failed to load external style "${node.props.src}":`, e.message)
+    console.warn(`[hypermd] failed to load external style "${node.props.src}":`, errorMessage(e))
     node.props.rules = {}
-    node.props._loadError = e.message
+    node.props._loadError = errorMessage(e)
   }
 }
 
+/**
+ * A host's loader may reject with anything, not only an Error.
+ * @param {unknown} e
+ */
+function errorMessage(e) {
+  return e instanceof Error ? e.message : String(e)
+}
+
+/** @param {Record<string, unknown> | undefined} rules */
 function isEmptyRules(rules) {
+
   return !rules || Object.keys(rules).length === 0
 }

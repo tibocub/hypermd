@@ -11,20 +11,20 @@ import { gfmFootnote } from 'micromark-extension-gfm-footnote'
 import { gfmFootnoteFromMarkdown } from 'mdast-util-gfm-footnote'
 import { transform } from './transformer.js'
 
+/** @import { HyperDocument, HyperNode, Props } from './nodes.js' */
+
+/**
+ * parse()'s result: the document plus the Markdown syntax tree it came from.
+ * @typedef {HyperDocument & { _mdast: import('mdast').Root }} ParsedDocument
+ */
+
 /**
  * Parse HyperMD source into a document.
  *
  * @param {string} source - .hmd text
- * @param {object} [opts] - unused
- * @returns {{
- *   nodes: object[],
- *   styles: object[],
- *   scripts: object[],
- *   queries: object[],
- *   templates: object[],
- *   meta: object,
- *   _mdast: object,
- * }} `nodes` is the HyperDOM tree. `styles` and `scripts` are the StyleBlock and
+ * @param {Record<string, unknown>} [opts] - unused
+
+ * @returns {ParsedDocument} `nodes` is the HyperDOM tree. `styles` and `scripts` are the StyleBlock and
  *   ScriptBlock nodes, which are not in the tree. `queries` and `templates` are
  *   the QueryBlock and TemplateBlock nodes, which are. `meta` holds the
  *   ::page{…} attributes ({} without one). `_mdast` is the Markdown syntax tree.
@@ -60,10 +60,11 @@ export function parse(source, opts = {}) {
  * earlier ones for the same selector. A rule's `render` key is passed through
  * for the renderer, which draws the node as that type instead.
  *
- * @param {object[]} nodes - doc.nodes
- * @param {object[]} styles - doc.styles
+ * @param {HyperNode[]} nodes - doc.nodes
+ * @param {HyperNode[]} styles - doc.styles
  */
 export function applyStyles(nodes, styles) {
+  /** @type {Record<string, Props>} */
   const rules = {}
   for (const styleBlock of styles) {
     Object.assign(rules, styleBlock.props.rules ?? {})
@@ -79,7 +80,10 @@ export function applyStyles(nodes, styles) {
   })
 }
 
-/** Selectors that match a node, least specific first. */
+/**
+ * Selectors that match a node, least specific first.
+ * @param {HyperNode} node
+ */
 function selectorsFor(node) {
   const selectors = [node.type]
 
@@ -98,6 +102,10 @@ function selectorsFor(node) {
   return selectors
 }
 
+/**
+ * @param {HyperNode[]} nodes
+ * @param {(node: HyperNode) => void} fn
+ */
 function walkNodes(nodes, fn) {
   for (const node of nodes) {
     fn(node)

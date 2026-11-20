@@ -133,3 +133,8 @@ test('renderPage: full document with title, css and scripts', t => {
   t.absent(out.includes('alert(1)'), 'inline :::script not emitted')
   t.is(renderPage(parse('no heading'), { title: 'T' }).includes('<title>T</title>'), true)
 })
+
+test('safety: ::select options that are not objects do not throw', t => {
+  t.is(html(`::select{id=c options='[null, 2]'}`),
+    '<select id="c" class="hmd-SelectNode" name="c"><option value="0" selected></option><option value="1"></option></select>\n')
+})
