@@ -9,7 +9,7 @@ nodes called **HyperDOM**, which any renderer can draw.
 Who uses it:
 
 - **HyperBBS** draws HyperDOM in the terminal.
-- **HyperBrowser** renders it to HTML for its sites and inside the Hyper IDE.
+- **Hyperscape** renders it to HTML for its sites and inside the Hyper IDE.
 - **`hypermd build`** turns a folder of `.hmd` pages into a static HTML site, for example for
   GitHub Pages.
 

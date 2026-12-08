@@ -1,4 +1,4 @@
-// No filesystem here: HyperBrowser and `hypermd build` both use this.
+// No filesystem here: Hyperscape and `hypermd build` both use this.
 
 import { createNode, CONTENT_SLOT, MENU_NODE, LIST, LIST_ITEM, LINK, TEXT } from './nodes.js'
 import { pageTitle } from './html.js'
